@@ -123,6 +123,29 @@ def _extract_task(text: str) -> str | None:
     return None
 
 
+def parse_snooze(text: str) -> datetime | None:
+    """Parse a snooze reply like 'snooze 2h', 'snooze tomorrow', 'snooze Monday'."""
+    lower = text.lower()
+    now = datetime.now()
+
+    m = re.search(r"(\d+)\s*h(?:ours?)?", lower)
+    if m:
+        return now + timedelta(hours=int(m.group(1)))
+
+    m = re.search(r"(\d+)\s*m(?:in(?:utes?)?)?", lower)
+    if m:
+        return now + timedelta(minutes=int(m.group(1)))
+
+    if "tomorrow" in lower:
+        return (now + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+
+    for day, num in _WEEKDAYS.items():
+        if day in lower:
+            return _next_weekday(num, 9, 0)
+
+    return None
+
+
 def parse_message(text: str) -> dict:
     clean = text.strip()
     lower = clean.lower()
@@ -130,11 +153,16 @@ def parse_message(text: str) -> dict:
     if lower in {"help", "?", "commands", "hi", "hello", "start"}:
         return {"action": "help"}
 
-    # match "list" only as a standalone command, not inside phrases like "task list"
+    # "list" only as a standalone command, not inside phrases like "task list"
     if re.match(r"^(list|my reminders|show reminders|what reminders)$", lower):
         return {"action": "list"}
 
-    delete_match = re.search(r"\b(?:delete|remove|cancel|done)\b\s+(?:reminder\s+)?#?(\d+)", lower)
+    # "history <task name>"
+    history_match = re.match(r"^history\s+(.+)$", lower)
+    if history_match:
+        return {"action": "history", "search": history_match.group(1).strip()}
+
+    delete_match = re.search(r"\b(?:delete|remove|cancel)\b\s+(?:reminder\s+)?#?(\d+)", lower)
     if delete_match:
         return {"action": "delete", "id": int(delete_match.group(1))}
 
