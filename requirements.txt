@@ -1,0 +1,7 @@
+fastapi
+uvicorn[standard]
+twilio
+mysql-connector-python
+apscheduler<4
+dateparser
+python-dotenv
