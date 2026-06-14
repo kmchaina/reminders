@@ -315,6 +315,18 @@ def parse_message(text: str) -> dict:
     if delete_match:
         return {"action": "delete", "id": int(delete_match.group(1))}
 
+    # Reminders take priority: a message like "Remind me to add John as my friend"
+    # must become a task, not get hijacked by the people/goals/habits parsers below.
+    if re.search(r"\bremind\s+me\b", lower):
+        repeat_type = _detect_repeat(lower)
+        task = _extract_task(clean)
+        if not task:
+            return {"action": "error", "message": "Tell me what to remind you about. Try:\n_Remind me at 3pm to call John_"}
+        remind_at = _parse_time(clean)
+        if not remind_at:
+            return {"action": "error", "message": "I couldn't figure out the time. Try:\n_Remind me tomorrow at 10am to review the PR_"}
+        return {"action": "add", "task": task, "remind_at": remind_at, "repeat_type": repeat_type}
+
     result = _parse_people_command(clean, lower)
     if result:
         return result
@@ -330,15 +342,5 @@ def parse_message(text: str) -> dict:
     result = _parse_notes_command(clean, lower)
     if result:
         return result
-
-    if re.search(r"\bremind\s+me\b", lower):
-        repeat_type = _detect_repeat(lower)
-        task = _extract_task(clean)
-        if not task:
-            return {"action": "error", "message": "Tell me what to remind you about. Try:\n_Remind me at 3pm to call John_"}
-        remind_at = _parse_time(clean)
-        if not remind_at:
-            return {"action": "error", "message": "I couldn't figure out the time. Try:\n_Remind me tomorrow at 10am to review the PR_"}
-        return {"action": "add", "task": task, "remind_at": remind_at, "repeat_type": repeat_type}
 
     return {"action": "unknown"}

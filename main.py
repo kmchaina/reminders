@@ -88,7 +88,18 @@ def _handle_task_status(body: str, pending: dict, user: dict) -> PlainTextRespon
     if reply in {"partial", "partly", "halfway", "started", "in progress"}:
         log_task_history(task["id"], "partial", note="Partial progress reported")
         clear_pending_reply(user["phone"])
-        return _twiml(f"Noted — partial progress. I'll remind you again at the same time.\n\n_{title}_")
+        # Re-schedule so it doesn't immediately re-fire (remind_at is now in the past).
+        if task["repeat_type"] != "none":
+            complete_recurring_task(task["id"], task["repeat_type"], task["remind_at"])
+            followup = "I'll remind you at the next scheduled time."
+        else:
+            orig = task["remind_at"]
+            next_dt = (datetime.now() + timedelta(days=1)).replace(
+                hour=orig.hour, minute=orig.minute, second=0, microsecond=0
+            )
+            reschedule_task(task["id"], next_dt)
+            followup = f"I'll check in again *{_fmt_short(next_dt)}*."
+        return _twiml(f"Noted — partial progress. {followup}\n\n_{title}_")
 
     if reply in {"skip", "cancel", "drop", "ignore", "no"}:
         update_task_status(task["id"], "skipped")
@@ -147,6 +158,17 @@ def _handle_habit_checkin(body: str, pending: dict, user: dict) -> PlainTextResp
 
 @app.post("/webhook")
 async def webhook(Body: str = Form(...), From: str = Form(...)):
+    # A single bad message or a brief DB hiccup should never return a 500 to
+    # Twilio (which shows the user an ugly error). Always answer gracefully.
+    try:
+        return _dispatch(Body, From)
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        return _twiml("Something glitched on my end. Give me a second and try again.")
+
+
+def _dispatch(Body: str, From: str) -> PlainTextResponse:
     phone = From.replace("whatsapp:", "")
     user = get_or_create_user(phone)
 
